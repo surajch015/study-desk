@@ -87,11 +87,15 @@ const PAGE = String.raw`<!doctype html>
 		.help{margin:10px 0 0;color:var(--muted);font-size:11px}
 		.footer{margin:15px 0 35px;padding:18px 0;border-top:1px solid var(--line);color:#738097;font-size:11px}
 		.footer strong{color:#35435b}
+		.footer-links{display:flex;gap:12px;margin-top:8px}
+		.ad-slot{margin:18px auto 24px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:center}
+		.ad-label{margin:0 0 8px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 		[hidden]{display:none!important}
 		:focus-visible{outline:3px solid #8da7ff;outline-offset:2px}
 		@media(max-width:760px){.workspace{grid-template-columns:1fr}.panel.wide{grid-column:auto}.stats{gap:9px}.stat{padding:13px}.stat-value{font-size:23px}}
 		@media(max-width:520px){.shell{width:calc(100% - 24px)}.topbar{align-items:stretch;flex-direction:column;padding:15px 0}.header-actions{max-width:none;width:100%;justify-content:flex-start}.header-actions .button{flex:1 1 auto}.hero{padding:34px 0 20px}.hero p{font-size:14px}.stats{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr}.field.full{grid-column:auto}.panel{padding:16px}.course-stats{gap:5px}.mini-stat{padding:6px}.record-top{flex-direction:column}.record-actions{align-self:flex-end}}
 	</style>
+	<!--ADSENSE_SCRIPT-->
 </head>
 <body>
 	<div class="shell">
@@ -195,7 +199,8 @@ const PAGE = String.raw`<!doctype html>
 				</section>
 			</div>
 		</main>
-		<footer class="footer"><strong>StudyDesk</strong> stores records only in this browser. Clearing browser data or changing devices can remove them; use Export backup to keep a copy. Created by Suraj Chaudhary.</footer>
+		<!--ADSENSE_PLACEMENT-->
+		<footer class="footer"><strong>StudyDesk</strong> stores records only in this browser. Clearing browser data or changing devices can remove them; use Export backup to keep a copy. Created by Suraj Chaudhary.<div class="footer-links"><a href="/privacy">Privacy</a></div></footer>
 	</div>
 	<script>
 	(function(){
@@ -806,8 +811,39 @@ function jsonResponse(data, status = 200) {
 	});
 }
 
-function htmlResponse() {
-	const html = PAGE.replace("/*ATTENDANCE_CORE*/", calculateAttendance.toString()).replace("/*IMPORT_CORE*/", parsePastedAttendance.toString());
+function getAdSenseConfig(env) {
+	if (env.ADSENSE_ENABLED !== "true") return null;
+	const clientId = typeof env.ADSENSE_CLIENT_ID === "string" ? env.ADSENSE_CLIENT_ID.trim() : "";
+	const slotId = typeof env.ADSENSE_SLOT_ID === "string" ? env.ADSENSE_SLOT_ID.trim() : "";
+	if (!/^ca-pub-\d{16}$/.test(clientId) || !/^\d{6,20}$/.test(slotId)) {
+		return { error: "AdSense is enabled but its configuration is invalid. Set a valid ADSENSE_CLIENT_ID and ADSENSE_SLOT_ID." };
+	}
+	return { clientId, slotId, publisherId: clientId.slice(3) };
+}
+
+function createCspNonce() {
+	const bytes = new Uint8Array(16);
+	crypto.getRandomValues(bytes);
+	return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function htmlResponse(ads) {
+	const nonce = ads ? createCspNonce() : "";
+	const adScript = ads
+		? '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client='+ads.clientId+'" crossorigin="anonymous"></script>'
+		: "";
+	const adPlacement = ads
+		? '<section class="ad-slot" aria-label="Advertisement"><p class="ad-label">Advertisement</p><ins class="adsbygoogle" style="display:block" data-ad-client="'+ads.clientId+'" data-ad-slot="'+ads.slotId+'" data-ad-format="auto" data-full-width-responsive="true"></ins><script>(window.adsbygoogle=window.adsbygoogle||[]).push({});</script></section>'
+		: "";
+	let html = PAGE
+		.replace("<!--ADSENSE_SCRIPT-->", adScript)
+		.replace("<!--ADSENSE_PLACEMENT-->", adPlacement)
+		.replace("/*ATTENDANCE_CORE*/", calculateAttendance.toString())
+		.replace("/*IMPORT_CORE*/", parsePastedAttendance.toString());
+	if (ads) html = html.replace(/<script(?=\s|>)/g, '<script nonce="'+nonce+'"');
+	const csp = ads
+		? "default-src 'none'; object-src 'none'; script-src 'nonce-"+nonce+"' 'unsafe-inline' 'unsafe-eval' 'strict-dynamic' https: http:; style-src 'unsafe-inline'; connect-src 'self' https:; img-src 'self' data: https:; frame-src https:; font-src https://fonts.gstatic.com data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://*.blogspot.com"
+		: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://*.blogspot.com";
 	return new Response(html, {
 		headers: {
 			"content-type": "text/html; charset=utf-8",
@@ -815,16 +851,45 @@ function htmlResponse() {
 			"x-content-type-options": "nosniff",
 			"referrer-policy": "strict-origin-when-cross-origin",
 			"permissions-policy": "camera=(), microphone=(), geolocation=()",
-			"content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://*.blogspot.com",
+			"content-security-policy": csp,
+		},
+	});
+}
+
+function privacyResponse() {
+	const html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>StudyDesk Privacy</title><style>body{max-width:760px;margin:40px auto;padding:0 20px;color:#17243b;font:16px/1.6 system-ui,sans-serif}a{color:#356cf6}h1{line-height:1.2}</style></head><body><p><a href=\"/\">Back to StudyDesk</a></p><h1>Privacy</h1><p>StudyDesk stores courses, attendance, assignments, and exams in local storage in the browser you are using. The Worker does not provide an account or records API. Clearing browser data or changing devices can remove these records; use the in-app backup controls.</p><p>When AdSense is enabled, Google's advertising code runs on the StudyDesk page. Google and other ad technology providers may use cookies, web beacons, IP addresses, or other identifiers to collect information and serve or measure ads. The advertising script runs in the page, so do not store sensitive information in StudyDesk. Read <a href=\"https://policies.google.com/technologies/ads\">Google's advertising privacy information</a> and manage ad personalization in <a href=\"https://adssettings.google.com/\">Google Ads Settings</a>.</p><p>The site operator must update this notice with any additional data practices and contact details that apply to the deployed site. For users in the EEA, UK, or Switzerland, Google's consent policy requires an eligible consent flow; see <a href=\"https://support.google.com/adsense/answer/7670013\">Google's CMP requirements</a>.</p></body></html>";
+	return new Response(html, {
+		headers: {
+			"content-type": "text/html; charset=utf-8",
+			"cache-control": "no-store",
+			"x-content-type-options": "nosniff",
+			"referrer-policy": "strict-origin-when-cross-origin",
+			"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://*.blogspot.com",
 		},
 	});
 }
 
 export default {
-	async fetch(request) {
+	async fetch(request, env = {}) {
 		const url = new URL(request.url);
+		const ads = getAdSenseConfig(env);
+		if (ads && ads.error) {
+			return new Response(ads.error, {
+				status: 503,
+				headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+			});
+		}
 		if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
-			return htmlResponse();
+			return htmlResponse(ads);
+		}
+		if (request.method === "GET" && url.pathname === "/privacy") {
+			return privacyResponse();
+		}
+		if (request.method === "GET" && url.pathname === "/ads.txt") {
+			if (!ads) return jsonResponse({ error: "Not found." }, 404);
+			return new Response("google.com, "+ads.publisherId+", DIRECT, f08c47fec0942fa0\n", {
+				headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+			});
 		}
 		if (request.method === "GET" && url.pathname === "/health") {
 			return jsonResponse({ status: "ok", storage: "browser-only" });

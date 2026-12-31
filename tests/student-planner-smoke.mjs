@@ -22,12 +22,57 @@ test("serves the standalone planner with browser-only privacy and backup control
 	assert.match(html, /Paste copied table data/);
 	assert.match(html, /Browser-only/);
 	assert.doesNotMatch(html, /ERP|IMSEC|college portal|student portal|erpImports/i);
+	assert.match(html, /href="\/privacy"/);
 	assert.match(html, /Canceled \(not counted\)/);
 	assert.doesNotMatch(html, /<script[^>]+src=/i);
 	assert.doesNotMatch(html, /googlesyndication|adsbygoogle|google-analytics/i);
 	assert.ok(script, "the page should include its local application script");
 	assert.doesNotThrow(() => new Function(script[1]), "the application script should parse");
 	assert.doesNotMatch(script[1], /\bfetch\s*\(/, "browser-side imports should not send data to a service");
+});
+
+test("serves a privacy disclosure page without third-party scripts", async () => {
+	const response = await worker.fetch(makeRequest("/privacy"), {});
+	const html = await response.text();
+	assert.equal(response.status, 200);
+	assert.match(html, /Google's advertising code runs/);
+	assert.match(html, /eligible consent flow/);
+	assert.match(response.headers.get("content-security-policy"), /default-src 'none'/);
+	assert.doesNotMatch(html, /<script/i);
+});
+
+test("adds AdSense code and ads.txt only when valid Worker configuration enables it", async () => {
+	const env = {
+		ADSENSE_ENABLED: "true",
+		ADSENSE_CLIENT_ID: "ca-pub-1234567890123456",
+		ADSENSE_SLOT_ID: "1234567890",
+	};
+	const page = await worker.fetch(makeRequest("/"), env);
+	const html = await page.text();
+	assert.equal(page.status, 200);
+	assert.match(html, /pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js\?client=ca-pub-1234567890123456/);
+	assert.match(html, /data-ad-slot="1234567890"/);
+	assert.match(html, /aria-label="Advertisement"/);
+	const csp = page.headers.get("content-security-policy");
+	assert.match(csp, /'strict-dynamic'/);
+	const nonce = csp.match(/script-src 'nonce-([0-9a-f]{32})'/)?.[1];
+	assert.ok(nonce, "the ad-enabled page should use a per-response script nonce");
+	const scriptTags = html.match(/<script\b[^>]*>/g) || [];
+	assert.ok(scriptTags.length >= 3);
+	assert.ok(scriptTags.every((tag) => tag.includes(`nonce="${nonce}"`)));
+
+	const adsTxt = await worker.fetch(makeRequest("/ads.txt"), env);
+	assert.equal(adsTxt.status, 200);
+	assert.equal(await adsTxt.text(), "google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n");
+
+	const disabledAdsTxt = await worker.fetch(makeRequest("/ads.txt"), {});
+	assert.equal(disabledAdsTxt.status, 404);
+});
+
+test("reports invalid AdSense configuration instead of silently enabling incomplete ads", async () => {
+	const response = await worker.fetch(makeRequest("/"), { ADSENSE_ENABLED: "true" });
+	assert.equal(response.status, 503);
+	assert.match(await response.text(), /ADSENSE_CLIENT_ID and ADSENSE_SLOT_ID/);
 });
 
 test("parses pasted course lists, attendance summaries, and lecture logs", () => {
