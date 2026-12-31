@@ -123,8 +123,8 @@ const PAGE = String.raw`<!doctype html>
 			</section>
 			<div class="workspace">
 				<section class="panel wide" id="import-data">
-					<div class="panel-heading"><div><h2>Import from your college</h2><p>Bring in course and attendance tables from any student portal.</p></div><span class="badge">Browser-only</span></div>
-					<p class="subtle">Copy a table from your college portal and paste it below. StudyDesk does not ask for your college password, upload your data, or scrape signed-in pages. Colleges use different systems, so automatic sign-in is not universal; a direct connection needs an official API from that institution.</p>
+					<div class="panel-heading"><div><h2>Import your records</h2><p>Paste course and attendance tables to add your records.</p></div><span class="badge">Browser-only</span></div>
+					<p class="subtle">Paste copied table text below. It is parsed and saved in this browser; no file upload or account credentials are needed.</p>
 					<form id="paste-import-form">
 						<label class="field full"><span>Paste copied table data</span><textarea id="import-text" rows="7" maxlength="1000000" required placeholder="Course&#9;Total Lectures&#9;Attended&#9;Absent&#10;Biology 101&#9;20&#9;17&#9;3"></textarea></label>
 						<div class="actions"><button class="primary" type="submit">Preview data</button></div>
@@ -204,7 +204,7 @@ const PAGE = String.raw`<!doctype html>
 		/*IMPORT_CORE*/
 		const STORAGE_KEY = "studydesk.records.v1";
 		const MAX_FILE_BYTES = 2000000;
-		const initialState = function(){return {version:1,courses:[],lectures:[],assignments:[],exams:[],erpImports:[]};};
+		const initialState = function(){return {version:1,courses:[],lectures:[],assignments:[],exams:[]};};
 		let state = initialState();
 		let storageReadError = false;
 		const $ = function(selector){return document.querySelector(selector);};
@@ -245,8 +245,6 @@ const PAGE = String.raw`<!doctype html>
 			for(const key of keys){
 				if(!Array.isArray(input[key]) || input[key].length>2000) throw new Error("The backup has an invalid "+key+" list.");
 			}
-			const erpImports=input.erpImports===undefined?[]:input.erpImports;
-			if(!Array.isArray(erpImports) || erpImports.length>500 || erpImports.some(function(value){return typeof value!=="string" || value.length>128;})) throw new Error("The backup has an invalid ERP import history.");
 			const allIds=new Set();
 			const courses=input.courses.map(function(item){
 				assertRecordId(item,allIds);
@@ -279,7 +277,7 @@ const PAGE = String.raw`<!doctype html>
 				if(!title || !validDate(item.date) || (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))) throw new Error("An exam in the backup is invalid.");
 				return {id:item.id,title:title,courseId:linkedCourse(item.courseId),date:item.date,time:time,location:safeText(item.location,100)};
 			});
-			return {version:1,courses:courses,lectures:lectures,assignments:assignments,exams:exams,erpImports:erpImports.slice()};
+			return {version:1,courses:courses,lectures:lectures,assignments:assignments,exams:exams};
 		};
 		const localIsoDate=function(){
 			const date=new Date();

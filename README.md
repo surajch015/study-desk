@@ -9,12 +9,12 @@ StudyDesk is a standalone Cloudflare Worker app for one student's courses, lectu
 - Add, edit, and remove assignments, including due date, priority, status, and a short note.
 - Add, edit, and remove exam dates, times, locations, and course links.
 - Review due-soon assignments, upcoming exams, and overall/per-course attendance.
-- Paste course lists, attendance summaries, or lecture logs copied from a college portal; review parsed rows before importing.
+- Paste course lists, attendance summaries, or lecture logs as text; review parsed rows before importing.
 - Export and import a JSON backup; clear all locally saved records.
 
-## Import from a college portal
+## Import copied records
 
-There is no shared ERP standard that lets one website securely sign in to every college. StudyDesk does not collect college passwords or scrape signed-in portal pages. Instead, students can copy a table from their portal and paste it into StudyDesk; parsing, preview, and saving happen in their browser, and no data file is uploaded.
+Copy a course or attendance table and paste its text into StudyDesk. Parsing, preview, and saving happen in the browser; the importer does not require a file upload or account credentials.
 
 The pasted table needs a header row and can use tabs, commas, or semicolons:
 
@@ -25,8 +25,6 @@ The pasted table needs a header row and can use tabs, commas, or semicolons:
 | Lecture log | Course, Date, and Status | Attendance Target |
 
 Common statuses include Present/P, Absent/A, and Canceled. Dates can be `YYYY-MM-DD` or `DD/MM/YYYY`. Preview the detected rows before confirming. Re-importing the same lecture log adds duplicate lecture records, so do not import the same log twice. An attendance-summary import replaces the summary totals for matching courses; those totals are combined with manually recorded lectures. Export a backup before large imports.
-
-Automatic, one-click connection to a specific institution would require that college or its ERP vendor to provide a supported read-only API and authorization flow. Support must be verified separately for each institution; the paste importer is the cross-college option available now.
 
 ## Privacy and limitations
 

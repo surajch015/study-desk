@@ -18,10 +18,10 @@ test("serves the standalone planner with browser-only privacy and backup control
 	assert.match(html, /localStorage/);
 	assert.match(html, /Export backup/);
 	assert.match(html, /Import backup/);
-	assert.match(html, /Import from your college/);
+	assert.match(html, /Import your records/);
 	assert.match(html, /Paste copied table data/);
 	assert.match(html, /Browser-only/);
-	assert.doesNotMatch(html, /IMSEC ERP connection|id="erp-file"|Choose ERP CSV/);
+	assert.doesNotMatch(html, /ERP|IMSEC|college portal|student portal|erpImports/i);
 	assert.match(html, /Canceled \(not counted\)/);
 	assert.doesNotMatch(html, /<script[^>]+src=/i);
 	assert.doesNotMatch(html, /googlesyndication|adsbygoogle|google-analytics/i);
