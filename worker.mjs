@@ -63,6 +63,7 @@ const PAGE = String.raw`<!doctype html>
 		.primary:disabled,.secondary:disabled{opacity:.55;cursor:not-allowed}
 		.item-list{display:grid;gap:10px;margin-top:15px}
 		.course-card,.record-card{padding:14px 15px;box-shadow:none}
+		#import-preview-rows{max-height:260px;overflow:auto;padding-left:22px}
 		.course-top,.record-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 		.course-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 		.mini-stat{padding:8px;border-radius:9px;background:#f7f9fd}
@@ -113,7 +114,7 @@ const PAGE = String.raw`<!doctype html>
 			<div id="storage-warning" class="warning" role="alert" hidden></div>
 			<div id="notice" class="notice" role="status" aria-live="polite"></div>
 			<nav aria-label="Planner sections">
-				<a href="#overview">Overview</a><a href="#erp-status">ERP connection</a><a href="#courses">Courses</a><a href="#attendance">Attendance</a><a href="#assignments">Assignments</a><a href="#exams">Exams</a>
+				<a href="#overview">Overview</a><a href="#import-data">Import data</a><a href="#courses">Courses</a><a href="#attendance">Attendance</a><a href="#assignments">Assignments</a><a href="#exams">Exams</a>
 			</nav>
 			<section class="stats" id="overview" aria-label="Academic overview">
 				<article class="stat"><div class="stat-label">Assignments due in 7 days</div><div class="stat-value" id="stat-assignments">0</div><div class="stat-detail">Incomplete assignments</div></article>
@@ -121,9 +122,19 @@ const PAGE = String.raw`<!doctype html>
 				<article class="stat"><div class="stat-label">Overall attendance</div><div class="stat-value" id="stat-attendance">--</div><div class="stat-detail" id="stat-attendance-detail">No lectures recorded</div></article>
 			</section>
 			<div class="workspace">
-				<section class="panel wide" id="erp-status">
-					<div class="panel-heading"><div><h2>IMSEC ERP connection</h2><p>Live online import is not available in this version.</p></div><span class="badge">Not connected</span></div>
-					<p class="subtle">The public IMSEC ERP portal is a sign-in page; I could not verify an official, supported read-only API or authorization flow. StudyDesk will not collect your ERP password or attempt to scrape a signed-in page. Keep using the planner manually; your records remain in this browser.</p>
+				<section class="panel wide" id="import-data">
+					<div class="panel-heading"><div><h2>Import from your college</h2><p>Bring in course and attendance tables from any student portal.</p></div><span class="badge">Browser-only</span></div>
+					<p class="subtle">Copy a table from your college portal and paste it below. StudyDesk does not ask for your college password, upload your data, or scrape signed-in pages. Colleges use different systems, so automatic sign-in is not universal; a direct connection needs an official API from that institution.</p>
+					<form id="paste-import-form">
+						<label class="field full"><span>Paste copied table data</span><textarea id="import-text" rows="7" maxlength="1000000" required placeholder="Course&#9;Total Lectures&#9;Attended&#9;Absent&#10;Biology 101&#9;20&#9;17&#9;3"></textarea></label>
+						<div class="actions"><button class="primary" type="submit">Preview data</button></div>
+					</form>
+					<p class="help">First row must contain headers. Supported: course lists (Course/Subject), attendance summaries (Course, Total Lectures, Attended/Present, optional Absent), or lecture logs (Course, Date, Status). Paste text only; no file upload is needed. Re-importing a lecture log adds those rows again.</p>
+					<div id="import-preview" class="record-card" hidden aria-live="polite">
+						<h3 id="import-preview-title"></h3>
+						<ul id="import-preview-rows"></ul>
+						<div class="actions"><button class="primary" id="confirm-import" type="button">Import records</button><button class="secondary" id="cancel-import" type="button">Cancel</button></div>
+					</div>
 				</section>
 				<section class="panel" id="courses">
 					<div class="panel-heading"><div><h2>Courses</h2><p>Set an attendance target for each course.</p></div><span class="badge" id="course-count">0 courses</span></div>
@@ -190,6 +201,7 @@ const PAGE = String.raw`<!doctype html>
 	(function(){
 		"use strict";
 		/*ATTENDANCE_CORE*/
+		/*IMPORT_CORE*/
 		const STORAGE_KEY = "studydesk.records.v1";
 		const MAX_FILE_BYTES = 2000000;
 		const initialState = function(){return {version:1,courses:[],lectures:[],assignments:[],exams:[],erpImports:[]};};
@@ -202,6 +214,10 @@ const PAGE = String.raw`<!doctype html>
 		const lectureForm = $("#lecture-form");
 		const assignmentForm = $("#assignment-form");
 		const examForm = $("#exam-form");
+		const importForm = $("#paste-import-form");
+		const importText = $("#import-text");
+		const importPreview = $("#import-preview");
+		let pendingImport = null;
 		const field = function(form,name){return form.elements.namedItem(name);};
 		const safeText = function(value,max){
 			if(typeof value!=="string") return "";
@@ -359,7 +375,7 @@ const PAGE = String.raw`<!doctype html>
 				const percent=stats.percent===null?null:Math.round(stats.percent*10)/10;
 				const isLow=percent!==null && percent<course.threshold;
 				const width=percent===null?0:Math.max(0,Math.min(100,percent));
-				return '<article class="course-card"><div class="course-top"><div><h3>'+escapeHtml(course.name)+'</h3><p class="subtle">Target: '+escapeHtml(course.threshold)+'%</p></div>'+actionButtons(course.id,"course")+'</div><div class="course-stats"><div class="mini-stat"><strong>'+stats.held+'</strong><span>Lectures held</span></div><div class="mini-stat"><strong>'+stats.attended+'</strong><span>Attended</span></div><div class="mini-stat"><strong>'+stats.absent+'</strong><span>Absent</span></div></div><div class="progress" aria-label="Attendance '+(percent===null?"not calculated":percent+" percent")+'"><span class="'+(isLow?"low":"")+'" style="width:'+width+'%"></span></div><div class="record-meta"><span class="pill '+(isLow?"low":"good")+'">'+(percent===null?"No attendance yet":percent+"% attendance"+(isLow?" - below target":""))+'</span>'+(course.attendanceSummary.held?'<span class="subtle">Includes ERP summary</span>':"")+'</div></article>';
+				return '<article class="course-card"><div class="course-top"><div><h3>'+escapeHtml(course.name)+'</h3><p class="subtle">Target: '+escapeHtml(course.threshold)+'%</p></div>'+actionButtons(course.id,"course")+'</div><div class="course-stats"><div class="mini-stat"><strong>'+stats.held+'</strong><span>Lectures held</span></div><div class="mini-stat"><strong>'+stats.attended+'</strong><span>Attended</span></div><div class="mini-stat"><strong>'+stats.absent+'</strong><span>Absent</span></div></div><div class="progress" aria-label="Attendance '+(percent===null?"not calculated":percent+" percent")+'"><span class="'+(isLow?"low":"")+'" style="width:'+width+'%"></span></div><div class="record-meta"><span class="pill '+(isLow?"low":"good")+'">'+(percent===null?"No attendance yet":percent+"% attendance"+(isLow?" - below target":""))+'</span>'+(course.attendanceSummary.held?'<span class="subtle">Includes imported summary</span>':"")+'</div></article>';
 			}).join("");
 		};
 		const renderAttendance=function(){
@@ -527,6 +543,77 @@ const PAGE = String.raw`<!doctype html>
 		clickInList($("#attendance-list"),"lecture");
 		clickInList($("#assignment-list"),"assignment");
 		clickInList($("#exam-list"),"exam");
+		importForm.addEventListener("submit",function(event){
+			event.preventDefault();
+			try{
+				pendingImport=parsePastedAttendance(importText.value);
+				const labels={courses:"course",summary:"attendance summary",log:"lecture log"};
+				$("#import-preview-title").textContent="Ready to import "+pendingImport.rows.length+" "+labels[pendingImport.type]+" row(s).";
+				const samples=$("#import-preview-rows");
+				samples.replaceChildren();
+				pendingImport.rows.forEach(function(row){
+					const item=document.createElement("li");
+					if(pendingImport.type==="courses") item.textContent=row.name+(row.threshold===null?"":" - target "+row.threshold+"%");
+					else if(pendingImport.type==="summary") item.textContent=row.name+" - "+row.attended+" attended of "+row.held+" held"+(row.threshold===null?"":" - target "+row.threshold+"%");
+					else item.textContent=row.name+" - "+row.date+" - "+row.status;
+					samples.append(item);
+				});
+				importPreview.hidden=false;
+				showNotice("Check the preview before importing.","success");
+			}catch(error){
+				pendingImport=null;
+				importPreview.hidden=true;
+				showNotice(error instanceof Error?error.message:"Could not parse the pasted table.","error");
+			}
+		});
+		importText.addEventListener("input",function(){
+			pendingImport=null;
+			importPreview.hidden=true;
+		});
+		$("#cancel-import").addEventListener("click",function(){
+			pendingImport=null;
+			importPreview.hidden=true;
+		});
+		$("#confirm-import").addEventListener("click",function(){
+			if(!pendingImport) return;
+			const next=cloneState();
+			const coursesByName=new Map(next.courses.map(function(course){return [course.name.toLowerCase(),course];}));
+			let addedCourses=0;
+			let addedLectures=0;
+			for(const row of pendingImport.rows){
+				let course=coursesByName.get(row.name.toLowerCase());
+				if(!course){
+					course={id:makeId(),name:row.name,threshold:row.threshold===null?75:row.threshold,attendanceSummary:{held:0,attended:0}};
+					next.courses.push(course);
+					coursesByName.set(course.name.toLowerCase(),course);
+					addedCourses++;
+				}else if(row.threshold!==null){
+					course.threshold=row.threshold;
+				}
+				if(pendingImport.type==="summary"){
+					course.attendanceSummary={held:row.held,attended:row.attended};
+				}else if(pendingImport.type==="log"){
+					next.lectures.push({id:makeId(),courseId:course.id,date:row.date,status:row.status});
+					addedLectures++;
+				}
+			}
+			if(next.courses.length>2000 || next.lectures.length>2000){
+				showNotice("This import would exceed the 2,000-course or 2,000-lecture limit. Import fewer rows.","error");
+				return;
+			}
+			const type=pendingImport.type;
+			const importedRows=pendingImport.rows.length;
+			const message=type==="summary"
+				?"Imported "+importedRows+" attendance summary row(s); matching summary totals were replaced and combined with any lecture records."
+				:type==="log"
+					?"Imported "+addedLectures+" lecture record(s) and added "+addedCourses+" course(s)."
+					:"Imported "+importedRows+" course row(s); added "+addedCourses+" new course(s).";
+			if(commit(next,message)){
+				pendingImport=null;
+				importPreview.hidden=true;
+				importText.value="";
+			}
+		});
 		$("#export-button").addEventListener("click",function(){
 			if(storageReadError){showNotice("Import a valid backup or reset unreadable saved data before exporting.","error");return;}
 			const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
@@ -593,6 +680,123 @@ export function calculateAttendance(records, summary = { held: 0, attended: 0 })
 	};
 }
 
+export function parsePastedAttendance(input) {
+	if (typeof input !== "string" || input.length > 1_000_000) {
+		throw new Error("Paste table text under 1 MB.");
+	}
+	const firstLine = input.split(/\r?\n/, 1)[0] || "";
+	const counts = ["\t", ",", ";"].map((delimiter) => {
+		let count = 0;
+		for (const character of firstLine) if (character === delimiter) count++;
+		return count;
+	});
+	const delimiter = counts[0] > 0 && counts[0] >= counts[1] && counts[0] >= counts[2]
+		? "\t"
+		: counts[2] > counts[1] ? ";" : ",";
+	const table = [];
+	let row = [];
+	let cell = "";
+	let quoted = false;
+	for (let index = 0; index < input.length; index++) {
+		const character = input[index];
+		if (character === '"') {
+			if (quoted && input[index + 1] === '"') {
+				cell += '"';
+				index++;
+			} else {
+				quoted = !quoted;
+			}
+		} else if (!quoted && character === delimiter) {
+			row.push(cell.trim());
+			cell = "";
+		} else if (!quoted && (character === "\n" || character === "\r")) {
+			if (character === "\r" && input[index + 1] === "\n") index++;
+			row.push(cell.trim());
+			if (row.some(Boolean)) table.push(row);
+			row = [];
+			cell = "";
+		} else {
+			cell += character;
+		}
+	}
+	if (quoted) throw new Error("The pasted table contains an unclosed quoted value.");
+	row.push(cell.trim());
+	if (row.some(Boolean)) table.push(row);
+	if (table.length < 2) throw new Error("Paste a header row and at least one data row.");
+	if (table.length > 2001) throw new Error("Paste no more than 2,000 data rows at a time.");
+	const normalizeHeader = (value) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+	const headers = table[0].map(normalizeHeader);
+	const find = (aliases) => headers.findIndex((header) => aliases.includes(header));
+	const indexes = {
+		name: find(["course", "coursename", "subject", "subjectname", "class", "classname", "module", "paper"]),
+		threshold: find(["attendancetarget", "target", "threshold", "minimumattendance", "requiredattendance"]),
+		held: find(["totallectures", "totalclasses", "heldlectures", "lecturesconducted", "classesconducted", "total"]),
+		attended: find(["attended", "present", "presentlectures", "lecturesattended", "classesattended"]),
+		absent: find(["absent", "absentlectures", "lecturesabsent", "classesabsent"]),
+		date: find(["date", "lecturedate", "classdate", "sessiondate"]),
+		status: find(["status", "attendancestatus", "presencestatus"]),
+	};
+	if (indexes.name < 0) throw new Error("A Course, Subject, Class, or Module column is required.");
+	if ((indexes.date >= 0) !== (indexes.status >= 0)) throw new Error("Lecture logs need both Date and Status columns.");
+	const hasAttendanceColumns = indexes.held >= 0 || indexes.attended >= 0 || indexes.absent >= 0;
+	if (hasAttendanceColumns && indexes.attended < 0) throw new Error("Attendance data needs an Attended or Present column.");
+	if (indexes.attended >= 0 && indexes.held < 0 && indexes.absent < 0) throw new Error("Attendance summaries need Total Lectures or Absent counts.");
+	const type = indexes.date >= 0 && indexes.status >= 0
+		? "log"
+		: indexes.attended >= 0 && (indexes.held >= 0 || indexes.absent >= 0) ? "summary" : "courses";
+	const readCount = (value, label, rowNumber) => {
+		if (!/^\d+$/.test(value)) throw new Error("Row " + rowNumber + ": " + label + " must be a whole number.");
+		const count = Number(value);
+		if (!Number.isSafeInteger(count) || count > 100000) throw new Error("Row " + rowNumber + ": " + label + " is out of range.");
+		return count;
+	};
+	const readDate = (value, rowNumber) => {
+		let date = value;
+		const slash = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(value);
+		if (slash) date = slash[3] + "-" + slash[2].padStart(2, "0") + "-" + slash[1].padStart(2, "0");
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Row " + rowNumber + ": Date must be YYYY-MM-DD or DD/MM/YYYY.");
+		const parsed = new Date(date + "T00:00:00Z");
+		if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) throw new Error("Row " + rowNumber + ": Date is not valid.");
+		return date;
+	};
+	const rows = table.slice(1).map((values, index) => {
+		const rowNumber = index + 2;
+		const value = (column) => column < 0 ? "" : (values[column] || "").trim();
+		const name = value(indexes.name).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80).trim();
+		if (!name) throw new Error("Row " + rowNumber + ": Course name is required.");
+		let threshold = null;
+		if (indexes.threshold >= 0 && value(indexes.threshold)) {
+			const rawThreshold = value(indexes.threshold).replace(/%/g, "").trim();
+			threshold = Number(rawThreshold);
+			if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) throw new Error("Row " + rowNumber + ": Attendance target must be from 0 to 100.");
+		}
+		if (type === "log") {
+			const statuses = {present: "attended", p: "attended", attended: "attended", absent: "absent", a: "absent", canceled: "canceled", cancelled: "canceled", c: "canceled"};
+			const status = statuses[value(indexes.status).toLowerCase()];
+			if (!status) throw new Error("Row " + rowNumber + ": Status must be Present, Absent, or Canceled.");
+			return {name, threshold, date: readDate(value(indexes.date), rowNumber), status};
+		}
+		if (type === "summary") {
+			const attended = readCount(value(indexes.attended), "Attended/Present", rowNumber);
+			const absent = indexes.absent < 0 || !value(indexes.absent) ? null : readCount(value(indexes.absent), "Absent", rowNumber);
+			if ((indexes.held < 0 || !value(indexes.held)) && absent === null) throw new Error("Row " + rowNumber + ": provide Total Lectures or an Absent count.");
+			const held = indexes.held < 0 || !value(indexes.held) ? attended + (absent || 0) : readCount(value(indexes.held), "Total Lectures", rowNumber);
+			if (held < 1 || attended > held || (absent !== null && attended + absent !== held)) throw new Error("Row " + rowNumber + ": attendance totals must agree and attended cannot exceed held.");
+			return {name, threshold, held, attended};
+		}
+		return {name, threshold};
+	});
+	if (type !== "log") {
+		const names = new Set();
+		for (const row of rows) {
+			const key = row.name.toLowerCase();
+			if (names.has(key)) throw new Error("A course may appear only once in a course list or attendance summary.");
+			names.add(key);
+		}
+	}
+	return {type, rows};
+}
+
 function jsonResponse(data, status = 200) {
 	return new Response(JSON.stringify(data), {
 		status,
@@ -605,7 +809,7 @@ function jsonResponse(data, status = 200) {
 }
 
 function htmlResponse() {
-	const html = PAGE.replace("/*ATTENDANCE_CORE*/", calculateAttendance.toString());
+	const html = PAGE.replace("/*ATTENDANCE_CORE*/", calculateAttendance.toString()).replace("/*IMPORT_CORE*/", parsePastedAttendance.toString());
 	return new Response(html, {
 		headers: {
 			"content-type": "text/html; charset=utf-8",

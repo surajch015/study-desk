@@ -9,11 +9,24 @@ StudyDesk is a standalone Cloudflare Worker app for one student's courses, lectu
 - Add, edit, and remove assignments, including due date, priority, status, and a short note.
 - Add, edit, and remove exam dates, times, locations, and course links.
 - Review due-soon assignments, upcoming exams, and overall/per-course attendance.
+- Paste course lists, attendance summaries, or lecture logs copied from a college portal; review parsed rows before importing.
 - Export and import a JSON backup; clear all locally saved records.
 
-## IMSEC ERP connectivity
+## Import from a college portal
 
-Live online import from IMSEC ERP is currently unsupported. The public [IMSEC ERP portal](https://erp.imsec.ac.in/) presents a sign-in/reset-password page, and the [official college site](https://imsec.ac.in/) links to its student portal; I could not verify an official, supported read-only API or authorization flow from public documentation. StudyDesk does not collect ERP passwords, scrape signed-in pages, or relay student records through a server. Manual entry and StudyDesk JSON backups remain available. A direct connection should only be added if IMSEC or its ERP vendor provides a supported read-only API and authorization method.
+There is no shared ERP standard that lets one website securely sign in to every college. StudyDesk does not collect college passwords or scrape signed-in portal pages. Instead, students can copy a table from their portal and paste it into StudyDesk; parsing, preview, and saving happen in their browser, and no data file is uploaded.
+
+The pasted table needs a header row and can use tabs, commas, or semicolons:
+
+| Data | Required columns | Optional columns |
+|---|---|---|
+| Course list | Course, Subject, Class, or Module | Attendance Target, Target, or Threshold |
+| Attendance summary | Course and Attended/Present, plus Total Lectures or Absent | Attendance Target |
+| Lecture log | Course, Date, and Status | Attendance Target |
+
+Common statuses include Present/P, Absent/A, and Canceled. Dates can be `YYYY-MM-DD` or `DD/MM/YYYY`. Preview the detected rows before confirming. Re-importing the same lecture log adds duplicate lecture records, so do not import the same log twice. An attendance-summary import replaces the summary totals for matching courses; those totals are combined with manually recorded lectures. Export a backup before large imports.
+
+Automatic, one-click connection to a specific institution would require that college or its ERP vendor to provide a supported read-only API and authorization flow. Support must be verified separately for each institution; the paste importer is the cross-college option available now.
 
 ## Privacy and limitations
 
